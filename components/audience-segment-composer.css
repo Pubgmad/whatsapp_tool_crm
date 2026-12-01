@@ -1,18 +1,60 @@
 .audienceComposer { display: grid; gap: 16px; min-width: 0; }
-.audienceComposer fieldset { border: 0; border-bottom: 1px solid #dde4e1; padding: 0 0 16px; margin: 0; min-width: 0; }
-.audienceComposer legend { font-size: 14px; font-weight: 600; padding: 0 0 12px; }
-.audienceFields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap: 12px; margin-bottom: 12px; }
-.audienceComposer label { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
-.audienceComposer input,.audienceComposer select { width: 100%; min-width: 0; box-sizing: border-box; }
-.audienceRule { display: grid; grid-template-columns: minmax(150px,2fr) repeat(3,minmax(110px,1fr)) 36px; gap: 12px; align-items: end; margin-bottom: 12px; }
+.audienceComposer fieldset { border: 0; border-bottom: 1px solid var(--line, #dde4e1); padding: 0 0 16px; margin: 0; min-width: 0; }
+.audienceComposer legend { font-size: 14px; font-weight: 600; padding: 0 0 8px; }
+.audienceIntro { margin: 0 0 12px; color: var(--muted, #64748b); font-size: 13px; line-height: 1.45; }
+.fieldHint { color: var(--muted, #64748b); font-weight: 500; font-size: 12px; }
+.audienceFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 12px; margin-bottom: 12px; }
+.audienceComposer label { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink-soft, #334155); }
+.audienceComposer input,
+.audienceComposer select { width: 100%; min-width: 0; box-sizing: border-box; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line-strong, #c9d4cf); border-radius: 7px; background: var(--surface, #fff); color: inherit; font: inherit; font-weight: 500; }
+.audienceRule { display: grid; grid-template-columns: minmax(150px, 1.4fr) repeat(auto-fit, minmax(120px, 1fr)) 40px; gap: 12px; align-items: end; margin-bottom: 12px; padding: 12px; border: 1px solid var(--line, #dde4e1); border-radius: 8px; background: var(--soft, #f8faf9); }
 .audienceComposer button { display: inline-flex; gap: 8px; align-items: center; justify-content: center; min-height: 36px; }
-.audienceButtons { display: flex; gap: 10px; align-items: end; }
+.audienceButtons { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.audienceActions { justify-content: flex-end; }
+.campaignPager { align-items: center; }
 .audienceComposer > button { justify-self: start; }
-.audienceGroup { display: grid; gap: 12px; padding: 12px; border: 1px solid #dde4e1; border-radius: 8px; background: #fff; min-width: 0; }
-.audienceGroup .audienceGroup { margin-left: 18px; background: #f8faf9; }
-.audienceGroupHeader { display: flex; align-items: center; gap: 10px; }
-.audienceGroupHeader select { width: auto; }
+.audienceGroup { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line, #dde4e1); border-radius: 10px; background: var(--surface, #fff); min-width: 0; }
+.audienceGroup .audienceGroup { margin-left: 14px; background: var(--soft, #f8faf9); }
+.audienceGroupHeader { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.audienceGroupHeader select { width: auto; min-width: 180px; }
 .audienceGroupHeader button { margin-left: auto; }
 .audienceGroupChildren { display: grid; gap: 12px; min-width: 0; }
-@media(max-width:800px) { .audienceRule { grid-template-columns: repeat(2,minmax(0,1fr)); } .audienceRule > button { justify-self: start; } }
-@media(max-width:480px) { .audienceRule { grid-template-columns: minmax(0,1fr); } .audienceGroup .audienceGroup { margin-left: 8px; } }
+.audienceMatchPreview {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--line, #dde4e1);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--cta, #2563eb) 8%, var(--surface, #fff));
+}
+.audienceMatchPreview > div { display: grid; gap: 2px; min-width: 0; }
+.audienceMatchPreview strong { font-size: 14px; }
+.audienceMatchPreview span { color: var(--muted, #64748b); font-size: 12px; line-height: 1.4; }
+.segmentList article.segmentRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+}
+.segmentRowMain { display: grid; gap: 4px; min-width: 0; }
+.segmentRowMeta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.segmentRowActions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.segmentsLayout { display: grid; gap: 20px; }
+@media (min-width: 1100px) {
+  .segmentsLayout.hasComposer {
+    grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+    align-items: start;
+  }
+}
+@media (max-width: 800px) {
+  .audienceRule { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .audienceRule > button { justify-self: start; }
+}
+@media (max-width: 480px) {
+  .audienceRule { grid-template-columns: minmax(0, 1fr); }
+  .audienceGroup .audienceGroup { margin-left: 8px; }
+  .segmentRowActions { width: 100%; justify-content: stretch; }
+  .segmentRowActions .secondaryAction,
+  .segmentRowActions .iconButton { flex: 1 1 auto; }
+}

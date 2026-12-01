@@ -1549,68 +1549,213 @@ function Setup({ state, mutate, notify, reloadSetup, applyWhatsAppConnection, cl
     {section === "capabilities" && <div className="contentGrid twoColumns"><Panel title="WhatsApp capabilities" subtitle="Refresh entitlements after Meta enables new features"><div className="assetToolbar"><Badge kind={operations.activationChecklist?.readyForMessaging ? "good" : "warn"}>{operations.activationChecklist?.readyForMessaging ? "Ready for messaging" : `${operations.activationChecklist?.blockerCount || 0} blocker(s)`}</Badge><button className="primaryAction" type="button" disabled={!accountHasLiveToken(activeAccount)} onClick={() => runOperation({ action: "refresh_entitlements", ...(activeAccount?.id ? { accountId: activeAccount.id } : {}) }, "Meta entitlements refreshed")}><RefreshCcw size={17} /> Refresh entitlements</button></div><div className="readinessList">{operations.activationChecklist?.steps?.map((step) => <div key={step.id} className={step.status === "pass" ? "ready" : ""}><span>{step.label}</span><Badge kind={step.status === "pass" ? "good" : step.status === "warn" ? "warn" : "bad"}>{step.status === "pass" ? "OK" : step.status === "warn" ? "Review" : "Blocked"}</Badge><small>{step.detail}</small></div>)}</div><MetaBillingVisibility capability={operations.capabilities?.find((item) => item.key === 'billing_visibility')} onRefresh={() => runOperation({ action: "refresh_entitlements", ...(activeAccount?.id ? { accountId: activeAccount.id } : {}) }, "Meta entitlements refreshed")} /></Panel><Panel title="WhatsApp capability readiness" subtitle="Inferred from your connected WABA and synced Meta data"><div className="capabilityGrid">{operations.capabilities.map((capability) => <article key={capability.key}><div className="capabilityIcon"><RadioTower size={18} /></div><div><strong>{capability.name}</strong><span>{capability.detail || capability.prerequisite}</span></div><Badge kind={capability.status === "available" ? "good" : capability.status === "setup" ? "warn" : "neutral"}>{capability.status === "available" ? "Configured" : capability.status === "setup" ? "Setup needed" : "Not integrated"}</Badge></article>)}</div><MmLiteOptimizerPanel api={api} /></Panel></div>}
   </div>;
 }
-function SavedSegments({ initialSegments, canManage, mutate, onOpenCampaigns }) {
+function segmentListSignature(list) {
+  return (Array.isArray(list) ? list : []).map((item) => `${item?.id}:${item?.updatedAt || ''}:${item?.contactCount ?? ''}`).join('|');
+}
+
+function SavedSegments({ initialSegments, canManage, mutate, onOpenCampaigns, campaignsEnabled = false }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [segments, setSegments] = useState(initialSegments);
+  const [segments, setSegments] = useState(() => (Array.isArray(initialSegments) ? initialSegments : []));
   const [hasMore, setHasMore] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
+  const [listBusy, setListBusy] = useState(false);
+  const initialSignature = segmentListSignature(initialSegments);
+
+  useEffect(() => {
+    // Keep local list aligned with workspace scope without waiting on a second fetch.
+    if (!search && page === 1 && Array.isArray(initialSegments)) {
+      setSegments(initialSegments);
+    }
+  }, [initialSignature, initialSegments, search, page]);
+
   useEffect(() => {
     let active = true;
+    setListBusy(true);
     const timer = setTimeout(() => {
-      api(`/api/segments?q=${encodeURIComponent(search)}&page=${page}`).then(result => {
-        if (!active) return;
-        setSegments(result.segments);
-        setHasMore(result.hasMore);
-        setError('');
-      }).catch(reason => { if (active) setError(reason.message); });
+      api(`/api/segments?q=${encodeURIComponent(search)}&page=${page}`)
+        .then((result) => {
+          if (!active) return;
+          setSegments(Array.isArray(result.segments) ? result.segments : []);
+          setHasMore(Boolean(result.hasMore));
+          setError('');
+        })
+        .catch((reason) => {
+          if (active) setError(reason.message);
+        })
+        .finally(() => {
+          if (active) setListBusy(false);
+        });
     }, search ? 250 : 0);
-    return () => { active = false; clearTimeout(timer); };
-  }, [page, search, refresh, initialSegments]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [page, search, refresh]);
+
+  const applyServerSegments = (payload) => {
+    if (Array.isArray(payload?.segments)) {
+      setSegments(payload.segments);
+      setHasMore(false);
+      return true;
+    }
+    return false;
+  };
+
   const reload = async (promise, message) => {
-    const ok = await mutate(promise, message);
-    if (ok) setRefresh(current => current + 1);
+    const ok = await mutate(
+      Promise.resolve(promise).then((result) => {
+        applyServerSegments(result);
+        return result;
+      }),
+      message
+    );
+    if (ok) setRefresh((current) => current + 1);
     return ok;
   };
-  return <Panel title="Saved segments" subtitle="Reusable audiences recalculated from current contact data — use them in Broadcasts">
-    {canManage && <AudienceSegmentComposer
-      api={api}
-      postJson={postJson}
-      initialSegment={editing}
-      onCancel={() => setEditing(null)}
-      onSaved={async () => {
-        setEditing(null);
-        await reload(Promise.resolve(), editing ? 'Segment updated' : 'Segment saved');
-      }}
-    />}
-    <div className="dataToolbar contactToolbar">
-      <label className="searchBox"><Search size={17} /><input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="Find a segment" maxLength={120} aria-label="Search segments" /></label>
-      {onOpenCampaigns ? <button className="secondaryAction" type="button" onClick={onOpenCampaigns}><Send size={16} /> Use in Broadcasts</button> : null}
+
+  const handleSaved = async (result) => {
+    const wasEditing = Boolean(editing);
+    setEditing(null);
+    setSearch('');
+    setPage(1);
+    if (!applyServerSegments(result) && result?.segment) {
+      setSegments((current) => {
+        const without = current.filter((item) => item.id !== result.segment.id);
+        return [result.segment, ...without];
+      });
+    }
+    // Success toast only after the write response is applied to the list.
+    const ok = await mutate(Promise.resolve(result), wasEditing ? 'Segment updated' : 'Segment saved');
+    if (ok) setRefresh((current) => current + 1);
+  };
+
+  const deleteSegment = async (segment) => {
+    const confirmed = window.confirm(`Delete segment “${segment.name}”? This cannot be undone.`);
+    if (!confirmed) return;
+    await reload(api(`/api/segments/${segment.id}`, { method: 'DELETE' }), 'Segment removed');
+  };
+
+  return (
+    <div className={`segmentsLayout${canManage ? ' hasComposer' : ''}`}>
+      {canManage && (
+        <Panel title={editing ? 'Edit segment' : 'Create segment'} subtitle="Build filters, preview matches, then save">
+          <AudienceSegmentComposer
+            api={api}
+            postJson={postJson}
+            initialSegment={editing}
+            onCancel={() => setEditing(null)}
+            onSaved={handleSaved}
+          />
+        </Panel>
+      )}
+      <Panel title="Saved segments" subtitle="Dynamic audiences recalculated from current Contacts data">
+        <div className="dataToolbar contactToolbar">
+          <label className="searchBox">
+            <Search size={17} />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search saved segments"
+              maxLength={120}
+              aria-label="Search segments"
+            />
+          </label>
+          {campaignsEnabled && onOpenCampaigns ? (
+            <button className="secondaryAction" type="button" onClick={onOpenCampaigns}>
+              <Send size={16} /> Use in Broadcasts
+            </button>
+          ) : null}
+        </div>
+        {error && (
+          <small className="errorLine" role="alert">
+            {error}
+          </small>
+        )}
+        <div className="segmentList" aria-busy={listBusy}>
+          {segments.map((segment) => (
+            <article key={segment.id} className={`segmentRow${segment.isRetargetAudience ? ' segmentRetargetCard' : ''}`}>
+              <div className="segmentRowMain">
+                <div className="segmentRowMeta">
+                  <strong>{segment.name}</strong>
+                  {segment.isRetargetAudience ? <Badge kind="neutral">Retarget</Badge> : null}
+                  <Badge kind={segment.isActive ? 'good' : 'neutral'}>{segment.contactCount ?? 0} contacts</Badge>
+                </div>
+                <span>{segment.description || 'Dynamic audience — membership updates as contacts change'}</span>
+              </div>
+              {canManage && (
+                <div className="segmentRowActions">
+                  {!segment.isRetargetAudience && (
+                    <button className="secondaryAction compactAction" type="button" title="Edit segment" onClick={() => setEditing(segment)}>
+                      <Pencil size={15} /> Edit
+                    </button>
+                  )}
+                  {segment.isRetargetAudience && (
+                    <button
+                      className="secondaryAction compactAction"
+                      type="button"
+                      title="Refresh live retarget rules"
+                      onClick={() => reload(postJson(`/api/segments/${segment.id}/refresh`, {}), 'Retarget audience refreshed')}
+                    >
+                      <RefreshCcw size={15} /> Refresh
+                    </button>
+                  )}
+                  <AudienceBulkTagsPanel segment={segment} api={api} onApplied={() => setRefresh((current) => current + 1)} />
+                  <button className="iconButton dangerSoft" type="button" title="Delete segment" onClick={() => deleteSegment(segment)}>
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+          {!segments.length && <EmptyState text={search ? 'No segments match your search' : 'No saved segments yet — create one to reuse in Broadcasts'} />}
+        </div>
+        {(page > 1 || hasMore) && (
+          <nav className="pagination" aria-label="Saved segments pagination">
+            <span>Page {page}</span>
+            <div>
+              <button className="secondaryAction" type="button" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>
+                Previous
+              </button>
+              <button className="secondaryAction" type="button" disabled={!hasMore} onClick={() => setPage((current) => current + 1)}>
+                Next
+              </button>
+            </div>
+          </nav>
+        )}
+      </Panel>
     </div>
-    {error && <small className="errorLine" role="alert">{error}</small>}
-    <div className="segmentList">{segments.map(segment => <article key={segment.id} className={segment.isRetargetAudience ? 'segmentRetargetCard' : ''}><div><strong>{segment.name}</strong>{segment.isRetargetAudience && <Badge kind="neutral">Retarget</Badge>}<span>{segment.description || 'Dynamic audience'}</span></div><Badge kind={segment.isActive ? 'good' : 'neutral'}>{segment.contactCount} contacts</Badge>{canManage && <div className="segmentRowActions">{!segment.isRetargetAudience && <button className="secondaryAction compactAction" type="button" title="Edit segment" onClick={() => setEditing(segment)}><Pencil size={15} /> Edit</button>}{segment.isRetargetAudience && <button className="secondaryAction compactAction" type="button" title="Refresh live retarget rules" onClick={() => reload(postJson(`/api/segments/${segment.id}/refresh`, {}), 'Retarget audience refreshed')}><RefreshCcw size={15} /> Refresh</button>}<AudienceBulkTagsPanel segment={segment} api={api} onApplied={() => reload(Promise.resolve(), 'Segment tags updated')} /><button className="iconButton dangerSoft" type="button" title="Delete segment" onClick={() => reload(api(`/api/segments/${segment.id}`, { method: 'DELETE' }), 'Segment removed')}><Trash2 size={16} /></button></div>}</article>)}{!segments.length && <EmptyState text="No saved segments match" />}</div>
-    {(page > 1 || hasMore) && <nav className="pagination" aria-label="Saved segments pagination"><span>Page {page}</span><div><button className="secondaryAction" type="button" disabled={page === 1} onClick={() => setPage(current => current - 1)}>Previous</button><button className="secondaryAction" type="button" disabled={!hasMore} onClick={() => setPage(current => current + 1)}>Next</button></div></nav>}
-  </Panel>;
+  );
 }
 function Segments({ state, mutate, setActiveView }) {
   const canManage = isWorkspaceManager(state?.account?.role);
-  return <div className="screenGrid">
-    <section className="actionBand automationTopbar compactAutomationTopbar">
-      <div>
-        <strong>Audience segments</strong>
-        <span>Combine consent, tags, sources, and campaign engagement into reusable audiences for automation and broadcasts.</span>
-      </div>
-      <button className="secondaryAction" type="button" onClick={() => setActiveView?.('contacts')}><UsersRound size={17} /> Contacts</button>
-    </section>
-    <SavedSegments
-      initialSegments={state.audienceSegments || []}
-      canManage={canManage}
-      mutate={mutate}
-      onOpenCampaigns={() => setActiveView?.('campaigns')}
-    />
-  </div>;
+  const campaignsEnabled = Boolean(state?.featureFlags?.campaigns);
+  return (
+    <div className="screenGrid">
+      <section className="actionBand automationTopbar compactAutomationTopbar">
+        <div>
+          <strong>Audience segments</strong>
+          <span>Save consent, tag, field, and engagement filters as reusable dynamic audiences for WhatsApp Automation.</span>
+        </div>
+        <button className="secondaryAction" type="button" onClick={() => setActiveView?.('contacts')}>
+          <UsersRound size={17} /> Contacts
+        </button>
+      </section>
+      <SavedSegments
+        initialSegments={state.audienceSegments || []}
+        canManage={canManage}
+        mutate={mutate}
+        campaignsEnabled={campaignsEnabled}
+        onOpenCampaigns={() => setActiveView?.('campaigns')}
+      />
+    </div>
+  );
 }
 function Contacts({ state, mutate, actionPending = false, setActiveView }) {
   const [csvText, setCsvText] = useState("");
